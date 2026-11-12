@@ -1,0 +1,13 @@
+#!/usr/bin/env python3
+"""Locate the shared local chemistry runtime and forward CLI arguments as data."""
+import os
+from pathlib import Path
+import sys
+roots = [Path(os.environ["CHEM_LAB_HOME"])] if os.environ.get("CHEM_LAB_HOME") else []
+roots += [Path(__file__).resolve().parents[3], Path.home()/".local/share/chem-lab"]
+for root in roots:
+    python = root/".venv/bin/python"
+    if python.is_file() and (root/"chem_lab/cli.py").is_file():
+        os.chdir(root)
+        os.execv(str(python), [str(python), "-m", "chem_lab", *sys.argv[1:]])
+sys.exit("Shared chemistry runtime is missing. Set CHEM_LAB_HOME to the built project with its .venv; see README.")
