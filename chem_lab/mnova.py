@@ -14,9 +14,13 @@ from .native import SCRIPTS, mnova_run, app_info, MNOVA
 from .structures import prepare as prepare_structure
 
 
+SPECTRUM_NUCLEI = ("1H", "13C")
+SPECTRUM_NUMBER_TYPES = (int, float, np.integer, np.floating)
+
+
 def validate_regions(regions: list, nucleus: str) -> list:
     """Validate reviewed regions without changing their values or order."""
-    if nucleus not in ("1H", "13C"):
+    if nucleus not in SPECTRUM_NUCLEI:
         raise ValueError("Integration requires a 1H or 13C nucleus")
     if not isinstance(regions, list):
         raise ValueError("Regions must be a JSON list")
@@ -57,6 +61,27 @@ def validate_regions(regions: list, nucleus: str) -> list:
     return regions
 
 
+def spectrum_axis(series: dict, points: int) -> tuple[np.ndarray, float]:
+    """Validate the exported descending ppm grid and return it with Hz spacing."""
+    axis_values = (series["x_step_ppm"], series["x_start_ppm"], series["frequency_mhz"])
+    if any(isinstance(value, bool) or not isinstance(value, SPECTRUM_NUMBER_TYPES) for value in axis_values):
+        raise ValueError("Exported ppm axis and acquisition frequency must be numbers")
+    try:
+        step, start, frequency = map(float, axis_values)
+    except (OverflowError, ValueError) as error:
+        raise ValueError("Exported ppm axis and acquisition frequency must be finite") from error
+    if not math.isfinite(start) or not math.isfinite(step) or step >= 0:
+        raise ValueError("Exported ppm axis requires a finite start and negative finite step")
+    spacing_hz = abs(step) * frequency
+    if not math.isfinite(spacing_hz) or spacing_hz <= 0:
+        raise ValueError("Exported acquisition frequency and resulting Hz spacing must be positive and finite")
+    with np.errstate(over="ignore", invalid="ignore"):
+        x = start + np.arange(points) * step
+    if not np.all(np.isfinite(x)) or not np.all(x[1:] < x[:-1]):
+        raise ValueError("Exported ppm axis must be finite and strictly descending at each point")
+    return x, spacing_hz
+
+
 def measurements(series: dict, regions: list, normalize: str | None = None) -> dict:
     """Measure peaks and signed region areas on the exported descending ppm grid."""
     required = {"nucleus", "values", "x_step_ppm", "x_start_ppm", "frequency_mhz"}
@@ -70,31 +95,18 @@ def measurements(series: dict, regions: list, normalize: str | None = None) -> d
         if not isinstance(normalize, str) or not normalize.strip():
             raise ValueError("Normalization needs a nonempty integration region label")
 
-    number_types = (int, float, np.integer, np.floating)
     values = np.asarray(series["values"], dtype=object)
-    axis_values = (series["x_step_ppm"], series["x_start_ppm"], series["frequency_mhz"])
     if values.ndim != 1 or len(values) < 4 or any(
-        isinstance(value, bool) or not isinstance(value, number_types) for value in values
+        isinstance(value, bool) or not isinstance(value, SPECTRUM_NUMBER_TYPES) for value in values
     ):
         raise ValueError("Exported spectrum values must be a one-dimensional list of at least four numbers")
-    if any(isinstance(value, bool) or not isinstance(value, number_types) for value in axis_values):
-        raise ValueError("Exported ppm axis and acquisition frequency must be numbers")
     try:
         y = values.astype(float)
-        step, start, frequency = map(float, axis_values)
     except (OverflowError, ValueError) as error:
-        raise ValueError("Exported spectrum values, axis and acquisition frequency must be finite") from error
+        raise ValueError("Exported spectrum values must be finite") from error
     if not np.all(np.isfinite(y)):
         raise ValueError("Exported spectrum values must be finite")
-    if not math.isfinite(start) or not math.isfinite(step) or step >= 0:
-        raise ValueError("Exported ppm axis requires a finite start and negative finite step")
-    spacing_hz = abs(step) * frequency
-    if not math.isfinite(spacing_hz) or spacing_hz <= 0:
-        raise ValueError("Exported acquisition frequency and resulting Hz spacing must be positive and finite")
-    with np.errstate(over="ignore", invalid="ignore"):
-        x = start + np.arange(len(y)) * step
-    if not np.all(np.isfinite(x)) or not np.all(x[1:] < x[:-1]):
-        raise ValueError("Exported ppm axis must be finite and strictly descending at each point")
+    x, spacing_hz = spectrum_axis(series, len(y))
 
     # Local derivative MAD estimates noise; this is a heuristic, not a quality certificate.
     with np.errstate(over="ignore", invalid="ignore"):
@@ -111,10 +123,18 @@ def measurements(series: dict, regions: list, normalize: str | None = None) -> d
 
     rows = []
     ascending_ppm, ascending_intensity = x[::-1], y[::-1]
+    minimum, maximum = float(ascending_ppm[0]), float(ascending_ppm[-1])
+    # Decimal bounds can round differently than the computed grid endpoint.
+    # Cap the tolerance well below one measured point to prevent extrapolation.
+    endpoint_tolerance = min(2 * math.ulp(max(abs(minimum), abs(maximum))),
+                             abs(float(series["x_step_ppm"])) * 1e-6)
     for region in regions:
         lo, hi = sorted((region["from"], region["to"]))
-        if lo < ascending_ppm[0] or hi > ascending_ppm[-1]:
+        clipped_lo, clipped_hi = max(lo, minimum), min(hi, maximum)
+        if (clipped_lo - lo > endpoint_tolerance or hi - clipped_hi > endpoint_tolerance
+                or clipped_lo >= clipped_hi):
             raise ValueError(f"Region {region['label']} lies outside the measured axis")
+        lo, hi = clipped_lo, clipped_hi
         interior_start = np.searchsorted(ascending_ppm, lo, side="right")
         interior_end = np.searchsorted(ascending_ppm, hi, side="left")
         interior = slice(interior_start, interior_end)
@@ -139,7 +159,8 @@ def measurements(series: dict, regions: list, normalize: str | None = None) -> d
                 row["normalized_protons"] = count
     return {"noise_estimate": noise, "peak_threshold": threshold, "peaks": peaks,
             "integrals": rows, "normalization_region": normalize,
-            "integration_method": "Signed trapezoidal area with linear interpolation at the supplied ppm bounds",
+            "integration_method": "Signed trapezoidal area with linear interpolation at the supplied ppm bounds, "
+                                  "with roundoff snapped at the sampled endpoints",
             "axis_ppm_min": float(ascending_ppm[0]), "axis_ppm_max": float(ascending_ppm[-1]),
             "point_spacing_hz": spacing_hz,
             "quality_status": "requires_phase_baseline_and_assignment_review"}

@@ -3,16 +3,25 @@ import hashlib
 import json
 from pathlib import Path
 import numpy as np
+from .mnova import SPECTRUM_NUCLEI, spectrum_axis
 from .native import SCRIPTS, mnova_run
 
 
 def compare_series(expected: dict, actual: dict) -> dict:
     keys = ("nucleus", "frequency_mhz", "x_start_ppm", "x_step_ppm")
-    mismatches = {k: {"expected": expected.get(k), "actual": actual.get(k)}
-                  for k in keys if expected.get(k) != actual.get(k)}
+    for series in (expected, actual):
+        if not isinstance(series, dict) or any(series.get(key) is None for key in (*keys, "values")):
+            raise ValueError("Readback requires nucleus, frequency, both ppm axis fields, and values")
+        nucleus = series["nucleus"]
+        if not isinstance(nucleus, str) or nucleus not in SPECTRUM_NUCLEI:
+            raise ValueError("Readback requires a 1H or 13C nucleus")
     e, a = np.asarray(expected["values"], dtype=float), np.asarray(actual["values"], dtype=float)
-    if e.ndim != 1 or a.ndim != 1 or not np.all(np.isfinite(e)) or not np.all(np.isfinite(a)):
+    if not e.size or not a.size or e.ndim != 1 or a.ndim != 1 or not np.all(np.isfinite(e)) or not np.all(np.isfinite(a)):
         raise ValueError("Readback contains invalid spectrum values")
+    spectrum_axis(expected, len(e))
+    spectrum_axis(actual, len(a))
+    mismatches = {k: {"expected": expected[k], "actual": actual[k]}
+                  for k in keys if expected[k] != actual[k]}
     equal = np.array_equal(e, a)
     return {"matches": not mismatches and equal, "metadata_mismatches": mismatches,
             "values_identical": equal, "expected_points": len(e), "actual_points": len(a),

@@ -8,7 +8,7 @@ After installation, ask Codex to use `chemdraw-lab` to draw a structure or recon
 
 ## Install locally
 
-From the project root, run the first command for a read-only plan, then apply it. The example uses the Python 3.13 executable on the tested host. Substitute your local Python 3.13 path if needed.
+The pinned dependencies require Python 3.12 or newer. Local installation and the offline regression workflow use Python 3.13 on Apple Silicon. From the project root, run the first command for a read-only plan, then apply it. Substitute the path to your local Python 3.13 executable for the example path.
 
 ```sh
 python3 scripts/install_local.py --python /opt/anaconda3/bin/python
@@ -49,7 +49,13 @@ ChemDraw 23.1.2.7 native checks exercised structure identity and stereochemistry
 
 The package handles supported molecular graphs and raw Bruker 1D ¹H/¹³C candidate checking. Enhanced relative stereo, unsupported coordination and polymer formats, and 2D processing are outside the tested exchange. Reported adjacent line separations require a coupling interpretation before use as J. The workflow supports candidate compatibility and explicit uncertainty.
 
-The 42 project tests passed. Run them with `.venv/bin/python -B -m unittest discover -s tests`. The installer stages only the skills and runtime.
+To run the checkout's tests after a default installation, run this command from the repository root:
+
+```sh
+"$HOME/.local/share/chem-lab/.venv/bin/python" -B -m unittest discover -s tests
+```
+
+For a custom runtime directory, use that directory's `.venv/bin/python`. The [original acceptance record](EVIDENCE.md) lists the historical test count and native checks. The installer stages the skills and runtime.
 
 Installed and validated on the development host. See [acceptance evidence](EVIDENCE.md) for the executed checks and their limits.
 
