@@ -123,10 +123,18 @@ def measurements(series: dict, regions: list, normalize: str | None = None) -> d
 
     rows = []
     ascending_ppm, ascending_intensity = x[::-1], y[::-1]
+    minimum, maximum = float(ascending_ppm[0]), float(ascending_ppm[-1])
+    # Decimal bounds can round differently than the computed grid endpoint.
+    # Cap the tolerance well below one measured point to prevent extrapolation.
+    endpoint_tolerance = min(2 * math.ulp(max(abs(minimum), abs(maximum))),
+                             abs(float(series["x_step_ppm"])) * 1e-6)
     for region in regions:
         lo, hi = sorted((region["from"], region["to"]))
-        if lo < ascending_ppm[0] or hi > ascending_ppm[-1]:
+        clipped_lo, clipped_hi = max(lo, minimum), min(hi, maximum)
+        if (clipped_lo - lo > endpoint_tolerance or hi - clipped_hi > endpoint_tolerance
+                or clipped_lo >= clipped_hi):
             raise ValueError(f"Region {region['label']} lies outside the measured axis")
+        lo, hi = clipped_lo, clipped_hi
         interior_start = np.searchsorted(ascending_ppm, lo, side="right")
         interior_end = np.searchsorted(ascending_ppm, hi, side="left")
         interior = slice(interior_start, interior_end)
@@ -151,7 +159,8 @@ def measurements(series: dict, regions: list, normalize: str | None = None) -> d
                 row["normalized_protons"] = count
     return {"noise_estimate": noise, "peak_threshold": threshold, "peaks": peaks,
             "integrals": rows, "normalization_region": normalize,
-            "integration_method": "Signed trapezoidal area with linear interpolation at the supplied ppm bounds",
+            "integration_method": "Signed trapezoidal area with linear interpolation at the supplied ppm bounds, "
+                                  "with roundoff snapped at the sampled endpoints",
             "axis_ppm_min": float(ascending_ppm[0]), "axis_ppm_max": float(ascending_ppm[-1]),
             "point_spacing_hz": spacing_hz,
             "quality_status": "requires_phase_baseline_and_assignment_review"}

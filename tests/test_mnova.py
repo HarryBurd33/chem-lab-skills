@@ -40,6 +40,16 @@ class IntegrationTests(unittest.TestCase):
                 self.assertAlmostEqual(result["integrals"][0]["raw_area_intensity_ppm"], sign * 2.75)
                 self.assertIsNone(result["integrals"][0]["normalized_protons"])
 
+    def test_decimal_terminal_bound_snaps_to_measured_axis(self):
+        series = spectrum([2] * 10, start=1.1, step=-0.1)
+        row, = measurements(series, [region("Reviewed endpoint", 0.2, 0.4)])["integrals"]
+        self.assertAlmostEqual(row["raw_area_intensity_ppm"], 0.4)
+        self.assertEqual(row["from"], 0.2)
+        for lower, upper in ((0.199999, 0.4), (0.19999999999999998, 0.2)):
+            with self.subTest(lower=lower, upper=upper):
+                with self.assertRaisesRegex(ValueError, "outside the measured axis"):
+                    measurements(series, [region("Outside", lower, upper)])
+
     def test_zero_ppm_peak_axis_start_and_integration_bound_are_valid(self):
         values = [0] * 6 + [3] + [0] * 6
         result = measurements(spectrum(values, start=6), [region("Half peak", 0, 1)])
