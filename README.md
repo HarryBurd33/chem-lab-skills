@@ -8,7 +8,7 @@ After installation, ask Codex to use `chemdraw-lab` to draw a structure or recon
 
 ## Install locally
 
-From the project root, run the first command for a read-only plan, then apply it. The example uses the Python 3.13 executable on the tested host. Substitute your local Python 3.13 path if needed.
+The pinned dependencies require Python 3.12 or newer. Local installation and the offline regression workflow use Python 3.13 on Apple Silicon. From the project root, run the first command for a read-only plan, then apply it. Substitute the path to your local Python 3.13 executable for the example path.
 
 ```sh
 python3 scripts/install_local.py --python /opt/anaconda3/bin/python
