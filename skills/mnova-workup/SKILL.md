@@ -5,6 +5,8 @@ description: Inspect and work up complete raw 1D Bruker proton or carbon dataset
 
 # Mnova workup
 
+For a read-only check of two saved `series.json` files use `nmr compare --expected FILE --actual FILE` with absolute paths. See [comparison limits](references/workup.md#compare-saved-exports). This check works offline without starting an application. A match confirms only the compared numeric evidence. New native jobs still require an independent save and reopen.
+
 Set `launcher` to the absolute path of this skill's `scripts/chem-lab`. The default local path is `$HOME/.agents/skills/mnova-workup/scripts/chem-lab`. Use absolute file and job paths because the launcher starts in the shared runtime directory. Use `doctor` when diagnosing applications or dependencies. If Mnova is already running in a user-owned session, have the user save and close it before starting an isolated job. Reconcile uncertain or timed-out jobs from their saved files and logs before retrying.
 
 1. Run `python3 "$launcher" nmr inspect "$dataset"` with the absolute path of the full acquisition directory or ZIP. Select a single experiment by its exact reported path when needed. If the supplied solvent conflicts with the recorded value, resolve it explicitly before running the workup. Record missing companion data and unsupported formats or dimensions as limitations.

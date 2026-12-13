@@ -10,6 +10,7 @@ import numpy as np
 from scipy.signal import find_peaks
 
 from .data import extract_archive, hash_tree, inspect_bruker, metadata_conflicts
+from .json_input import read_json
 from .native import SCRIPTS, mnova_run, app_info, MNOVA
 from .structures import prepare as prepare_structure
 
@@ -70,6 +71,8 @@ def spectrum_axis(series: dict, points: int) -> tuple[np.ndarray, float]:
         step, start, frequency = map(float, axis_values)
     except (OverflowError, ValueError) as error:
         raise ValueError("Exported ppm axis and acquisition frequency must be finite") from error
+    for raw, converted in zip(axis_values, (step, start, frequency)):
+        _require_exact_integer(raw, converted)
     if not math.isfinite(start) or not math.isfinite(step) or step >= 0:
         raise ValueError("Exported ppm axis requires a finite start and negative finite step")
     spacing_hz = abs(step) * frequency
@@ -80,6 +83,29 @@ def spectrum_axis(series: dict, points: int) -> tuple[np.ndarray, float]:
     if not np.all(np.isfinite(x)) or not np.all(x[1:] < x[:-1]):
         raise ValueError("Exported ppm axis must be finite and strictly descending at each point")
     return x, spacing_hz
+
+
+def _require_exact_integer(raw, converted: float) -> None:
+    if isinstance(raw, (int, np.integer)) and int(raw) != int(converted):
+        raise ValueError("An exported integer loses precision in binary64")
+
+
+def spectrum_values(raw) -> np.ndarray:
+    """Use the same numeric input contract for measurement and saved readback."""
+    values = np.asarray(raw, dtype=object)
+    if values.ndim != 1 or len(values) < 4 or any(
+        isinstance(value, bool) or not isinstance(value, SPECTRUM_NUMBER_TYPES) for value in values
+    ):
+        raise ValueError("Exported spectrum values must be a one-dimensional list of at least four numbers")
+    try:
+        y = values.astype(float)
+    except (OverflowError, ValueError) as error:
+        raise ValueError("Exported spectrum values must be finite") from error
+    if not np.all(np.isfinite(y)):
+        raise ValueError("Exported spectrum values must be finite")
+    for original, converted in zip(values, y):
+        _require_exact_integer(original, converted)
+    return y
 
 
 def measurements(series: dict, regions: list, normalize: str | None = None) -> dict:
@@ -95,17 +121,7 @@ def measurements(series: dict, regions: list, normalize: str | None = None) -> d
         if not isinstance(normalize, str) or not normalize.strip():
             raise ValueError("Normalization needs a nonempty integration region label")
 
-    values = np.asarray(series["values"], dtype=object)
-    if values.ndim != 1 or len(values) < 4 or any(
-        isinstance(value, bool) or not isinstance(value, SPECTRUM_NUMBER_TYPES) for value in values
-    ):
-        raise ValueError("Exported spectrum values must be a one-dimensional list of at least four numbers")
-    try:
-        y = values.astype(float)
-    except (OverflowError, ValueError) as error:
-        raise ValueError("Exported spectrum values must be finite") from error
-    if not np.all(np.isfinite(y)):
-        raise ValueError("Exported spectrum values must be finite")
+    y = spectrum_values(series["values"])
     x, spacing_hz = spectrum_axis(series, len(y))
 
     # Local derivative MAD estimates noise; this is a heuristic, not a quality certificate.
@@ -231,7 +247,7 @@ def run(source: Path, out: Path, *, solvent: str | None = None, candidates: list
     script = out / "job.qs"
     script.write_text((SCRIPTS / "mnova.qs").read_text().replace("CONFIG_JSON", json.dumps(cfg, ensure_ascii=True)))
     mnova_run(script, out)
-    native = json.loads((out / "native-result.json").read_text())
+    native = read_json(out / "native-result.json")
     if native.get("status") != "processed_requires_review":
         raise ValueError("Mnova script failed: " + str(native.get("error", native.get("status"))))
     for name in ("workup.mnova", "spectrum.pdf", "series.json"):
@@ -241,7 +257,7 @@ def run(source: Path, out: Path, *, solvent: str | None = None, candidates: list
     readback_dir = out / "readback"
     readback_dir.mkdir()
     readback = verify_project(out / "workup.mnova", out / "series.json", readback_dir)
-    data = measurements(json.loads((out / "series.json").read_text()), regions, normalize)
+    data = measurements(read_json(out / "series.json"), regions, normalize)
     (out / "measurements.json").write_text(json.dumps(data, indent=2))
     write_tables(data, out)
     after = hash_tree(source)

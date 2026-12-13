@@ -43,6 +43,17 @@ Use `--experiment` with the exact experiment path from inspection when a dataset
 - A workup returns `workup.mnova`, a spectrum PDF, the measured series, tables and acquisition and processing provenance. The report takes reviewed analysis and produces an annotated project and PDF, numbered editable ChemDraw candidate files, and analysis, peak, integral, assignment and line-separation tables. See the [NMR workup and report inputs](skills/mnova-workup/references/workup.md).
 - Review the PDF and manifest for every native deliverable. The report checks exact spectrum readback and candidate graph and atom numbering. Codex supplies the interpretation and checks phase, baseline, referencing, overlap and the visual annotations. Review the limits of any candidate conclusion.
 
+## Check saved spectra offline
+
+Version 0.2.0 can compare two existing series exports without opening either application or writing a job. For a completed workup use the original export and its separately saved readback.
+
+```sh
+python3 "$nmr_cli" nmr compare --expected "$results/workup/series.json" \
+  --actual "$results/workup/readback/series.json"
+```
+
+The exit code is 0 for agreement, 1 for a valid difference and 2 for invalid input. The JSON result identifies metadata differences, the first differing sample by zero-based index and both point counts. Read the [comparison limits](skills/mnova-workup/references/workup.md#compare-saved-exports) before interpreting a match.
+
 ## Tested scope
 
 ChemDraw 23.1.2.7 native checks exercised structure identity and stereochemistry, and native TLC from measured and visually transcribed photo observations. Mnova 15.0.0.34764 native checks exercised raw Bruker ¹H processing and exact save/reopen readback. The public L-alanine ¹³C fixture also passed native processing and exact readback. Chemical assignment validation is a separate step. [BMRB fixture bmse000028](https://doi.org/10.13018/BMSE000028)

@@ -25,6 +25,21 @@ For multiple experiments, use `--experiment` with the exact path from `nmr inspe
 
 Use `manifest.json`, `native-result.json`, and `request.json` for metadata and processing provenance. Review `workup.mnova`, `spectrum.pdf`, `series.json`, `measurements.json`, `peaks.csv`, and `integrals.csv`. The custom series export avoids the malformed built-in JSON observed in the tested Mnova version. The native save must reopen with the same ppm grid, frequency and real-valued spectrum. Local-maxima peak suggestions and signed areas require interpretation. Keep the original workup when making downstream reports.
 
+## Compare saved exports
+
+Run the following for an existing pair. Both paths must be distinct regular files.
+
+```sh
+python3 "$launcher" nmr compare --expected "$results/workup/series.json" \
+  --actual "$results/workup/readback/series.json"
+```
+
+The command returns JSON. Exit 0 means the nucleus, acquisition frequency, ppm start and step, and all sample values agree. Exit 1 means valid data differ. Check `metadata_mismatches` even if `values_identical` is true. `first_difference_index` counts from zero and indicates the first missing point when one series is a prefix. The maximum absolute difference is null for unequal lengths or subtraction overflow. The latter sets `difference_overflow` to true.
+
+Exit 2 means the comparison failed. Check the error on standard error. JSON input must have unique fields and finite numbers. Both measurement and readback require at least four numeric samples on a valid descending grid. Text, booleans and integer samples that lose precision when converted to binary64 fail validation.
+
+Equality uses parsed binary64 numbers without a tolerance. Different decimal spellings can represent the same number. Other metadata and file bytes are outside this check. Confirm both file origins, the native save and reopen record, and the scientific interpretation separately.
+
 ## Annotated report
 
 ```sh
