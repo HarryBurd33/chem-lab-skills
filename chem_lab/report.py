@@ -16,6 +16,7 @@ from rdkit import Chem
 from scipy.signal import find_peaks
 
 from .data import hash_tree
+from .json_input import read_json
 from .mnova import measurements, validate_regions, write_tables
 from .native import SCRIPTS, mnova_run
 from .structures import validate_roundtrip
@@ -183,7 +184,7 @@ def _multiplets(value: object, regions: list[dict], series: dict) -> list[dict]:
 
 def _load(path: Path) -> dict:
     try:
-        value = json.loads(path.read_text(encoding="utf-8"))
+        value = read_json(path)
     except (OSError, ValueError) as error:
         raise ValueError(f"Cannot read {path.name} from {path.parent}: {error}") from error
     if not isinstance(value, dict):

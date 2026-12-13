@@ -9,6 +9,7 @@ import xml.etree.ElementTree as ET
 
 from . import __version__
 from . import data, native, structures, tlc
+from .json_input import read_json
 
 
 def _job_source(path: str, *, allow_archive: bool) -> Path:
@@ -93,6 +94,9 @@ def parser() -> argparse.ArgumentParser:
     t.add_argument("--input", required=True); t.add_argument("--out", required=True)
     n = commands.add_parser("nmr").add_subparsers(dest="nmr_command", required=True)
     i = n.add_parser("inspect"); i.add_argument("input")
+    compare = n.add_parser("compare", help="Compare two saved series JSON files offline")
+    compare.add_argument("--expected", required=True)
+    compare.add_argument("--actual", required=True)
     r = n.add_parser("run", help="Process one raw 1D Bruker experiment in an isolated Mnova job")
     r.add_argument("--input", required=True); r.add_argument("--out", required=True)
     r.add_argument("--solvent"); r.add_argument("--candidate", action="append", default=[], help="Candidate SMILES; repeat for alternatives")
@@ -117,20 +121,27 @@ def main():
         elif args.command == "draw":
             out = new_job(args.out); result = draw(args.smiles, out, args.title)
         elif args.command == "tlc":
-            spec = json.loads(Path(args.input).read_text()); out = new_job(args.out); result = plate(spec, out)
+            spec = read_json(Path(args.input)); out = new_job(args.out); result = plate(spec, out)
         elif args.nmr_command == "inspect":
             result = inspect_source(args.input)
+        elif args.nmr_command == "compare":
+            from .verification import compare_files
+            result = compare_files(Path(args.expected), Path(args.actual))
+            print(json.dumps(result, indent=2, allow_nan=False))
+            if not result["matches"]:
+                raise SystemExit(1)
+            return
         elif args.nmr_command == "report":
             from .report import report
             source = _job_source(args.job, allow_archive=False)
-            analysis = json.loads(Path(args.analysis).read_text())
+            analysis = read_json(Path(args.analysis))
             out = new_job(args.out, source=source)
             result = report(source, analysis, out)
         else:
             from .mnova import run
             source = _job_source(args.input, allow_archive=True)
-            regions = json.loads(Path(args.regions).read_text()) if args.regions else []
-            reference = json.loads(Path(args.reference).read_text()) if args.reference else None
+            regions = read_json(Path(args.regions)) if args.regions else []
+            reference = read_json(Path(args.reference)) if args.reference else None
             out = new_job(args.out, source=source)
             result = run(source, out, solvent=args.solvent, candidates=args.candidate,
                          regions=regions, normalize=args.normalize, reference=reference,
